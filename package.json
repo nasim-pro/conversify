@@ -1,0 +1,34 @@
+{
+  "name": "conversify",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Real-time chat with audio and video calls",
+  "scripts": {
+    "dev": "concurrently -k -n api,web -c blue,magenta \"npm:dev:api\" \"npm:dev:web\"",
+    "dev:api": "tsx watch server.ts",
+    "dev:web": "npm --prefix conversify-client run dev",
+    "dev:web:lan": "npm --prefix conversify-client run dev -- --hostname 0.0.0.0",
+    "build": "tsc",
+    "build:web": "npm --prefix conversify-client run build",
+    "start": "node dist/server.js",
+    "start:web": "npm --prefix conversify-client start",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.2",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "jsonwebtoken": "^9.0.2",
+    "mongoose": "^8.9.5",
+    "socket.io": "^4.8.1"
+  },
+  "devDependencies": {
+    "@types/express": "^4.17.21",
+    "@types/jsonwebtoken": "^9.0.7",
+    "@types/node": "^22.10.5",
+    "concurrently": "^9.1.2",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.3"
+  }
+}
