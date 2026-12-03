@@ -1,9 +1,10 @@
-import { Router } from 'express'
-export const userRouter = Router()
-import { create, userList, login } from '../controller/user.controller.ts'
+import { Router } from "express";
+import { create, login, me, userList } from "../controller/user.controller.ts";
 import { isAuthorize } from "../../middleware/verifyjwt.ts";
 
-userRouter.post('/', create);
-userRouter.get('/', isAuthorize,  userList );
-userRouter.post('/login', login);
+export const userRouter = Router();
 
+userRouter.post("/", create);
+userRouter.post("/login", login);
+userRouter.get("/", isAuthorize, userList);
+userRouter.get("/me", isAuthorize, me);

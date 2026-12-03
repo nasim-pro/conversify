@@ -1,24 +1,38 @@
-import { Schema, model, Document } from 'mongoose';
+import { Document, model, Schema } from "mongoose";
 
-// Define a TypeScript interface for the User document
 export interface IUser extends Document {
-    name: string;
-    email: string;
-    password: string;
+  name: string;
+  email: string;
+  password: string;
+  createdAt: Date;
+  updatedAt: Date;
 }
 
-// Define the Mongoose schema
 const UserSchema = new Schema<IUser>(
-    {
-        name: { type: String, required: true },
-        email: { type: String, required: true, unique: true },
-        password: { type: String, required: true },
+  {
+    name: { type: String, required: true, trim: true, maxlength: 80 },
+    email: {
+      type: String,
+      required: true,
+      unique: true,
+      lowercase: true,
+      trim: true,
+      index: true,
     },
-    {
-        timestamps: true, // Automatically add `createdAt` and `updatedAt` fields
-    }
+    password: { type: String, required: true, select: false },
+  },
+  {
+    timestamps: true,
+    toJSON: {
+      virtuals: true,
+      transform: (_doc, ret: Record<string, unknown>) => {
+        delete ret.password;
+        delete ret.__v;
+        return ret;
+      },
+    },
+  },
 );
 
-// Export the Mongoose model
-const User = model<IUser>('User', UserSchema);
+const User = model<IUser>("User", UserSchema);
 export default User;
