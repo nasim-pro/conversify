@@ -1,141 +1,152 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CSSProperties } from "react";
+import { Eye, EyeOff, Loader2, Lock, LogIn, Mail } from "lucide-react";
+import AuthLayout from "../../components/AuthLayout";
+import {
+  apiFetch,
+  ApiError,
+  getToken,
+  storeSession,
+} from "../../utils/api";
+import type { User } from "../../types";
 
 const Login = () => {
-    const [email, setEmail] = useState("");
-    const [password, setPassword] = useState("");
-    const [error, setError] = useState<string | null>(null);
-    const router = useRouter();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const router = useRouter();
 
-    const handleSubmit = async (e: React.FormEvent) => {
-        e.preventDefault();
-        setError(null);
+  useEffect(() => {
+    if (getToken()) router.replace("/");
+  }, [router]);
 
-        try {
-            const apiBaseUrl = process.env.NEXT_PUBLIC_API_URL;
-            const response = await fetch(`${apiBaseUrl}/api/user/login`, {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                },
-                body: JSON.stringify({ email, password }),
-            });
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setError(null);
+    setLoading(true);
 
-            const data = await response.json();
-
-            if (response.ok && data.success) {
-                localStorage.setItem("token", data.token);
-                localStorage.setItem("user", JSON.stringify(data.user));
-                router.push("/");
-            } else {
-                setError(data.message || "Login failed");
-            }
-        } catch (err) {
-            // setError("Something went wrong. Please try again.", err);
-            setError(err)
-        }
-    };
-
-    return (
-        <div style={styles.bgPicture}>
-            <div style={styles.formContainer}>
-                <div style={styles.container}>
-                    <h2 style={styles.title}>Login</h2>
-                    <form onSubmit={handleSubmit} style={styles.form}>
-                        <input
-                            type="email"
-                            name="email"
-                            placeholder="Email Address"
-                            value={email}
-                            onChange={(e) => setEmail(e.target.value)}
-                            style={styles.input}
-                            required
-                        />
-                        <input
-                            type="password"
-                            name="password"
-                            placeholder="Password"
-                            value={password}
-                            onChange={(e) => setPassword(e.target.value)}
-                            style={styles.input}
-                            required
-                        />
-                        {error && <div style={styles.error}>{error}</div>}
-                        <button type="submit" style={styles.button}>Login</button>
-                    </form>
-                    <p>Don't have an account?
-                        <span
-                            onClick={() => router.push('/register')}
-                            style={styles.link}
-                        >
-                            Signup
-                        </span>
-                    </p>
-                </div>
-            </div>
-        </div>
-    );
-};
-
-const styles: { [key: string]: CSSProperties } = {
-    formContainer: {
-        paddingTop: "50px"
-    },
-    
-    container: {
-        maxWidth: "400px",
-        padding: "20px",
-        margin: "0px auto",
-        boxShadow: "0 4px 8px rgba(0, 0, 0, 0.5)",
-        borderRadius: "10px",
-        textAlign: "center" as CSSProperties["textAlign"],
-        backgroundColor: "transparent",
-    },
-    title: {
-        marginBottom: "20px",
-        fontSize: "24px",
-        color: "#333",
-    },
-    form: {
-        display: "flex",
-        flexDirection: "column",
-    },
-    input: {
-        marginBottom: "15px",
-        padding: "12px",
-        border: "1px solid #ccc",
-        borderRadius: "5px",
-        fontSize: "16px",
-    },
-    button: {
-        padding: "12px",
-        backgroundColor: "#007bff",
-        color: "#fff",
-        border: "none",
-        borderRadius: "5px",
-        fontSize: "16px",
-        cursor: "pointer",
-    },
-    error: {
-        color: "red",
-        marginBottom: "10px",
-    },
-
-    link: {
-        color: "#0070f3",
-        cursor: "pointer",
-        marginLeft: "5px",
-    },
-
-    bgPicture: {
-        height: '100vh',
-        backgroundImage: "url('/pic2.jpg')",
-        backgroundSize: "cover",
-        backgroundPosition: "center",
+    try {
+      const data = await apiFetch<{ token: string; user: User }>(
+        "/api/user/login",
+        {
+          method: "POST",
+          body: JSON.stringify({ email: email.trim(), password }),
+        },
+      );
+      storeSession(data.token, data.user);
+      router.replace("/");
+    } catch (requestError) {
+      setError(
+        requestError instanceof ApiError
+          ? requestError.message
+          : "Something went wrong. Please try again.",
+      );
+    } finally {
+      setLoading(false);
     }
+  };
+
+  return (
+    <AuthLayout
+      title="Welcome back"
+      subtitle="Sign in to continue your conversations."
+      footer={
+        <p>
+          Don&apos;t have an account?{" "}
+          <Link
+            href="/register"
+            className="font-semibold text-indigo-300 transition hover:text-indigo-200"
+          >
+            Create one
+          </Link>
+        </p>
+      }
+    >
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <div>
+          <label
+            htmlFor="email"
+            className="mb-1.5 block text-xs font-medium text-slate-300"
+          >
+            Email address
+          </label>
+          <div className="relative">
+            <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+            <input
+              id="email"
+              type="email"
+              name="email"
+              autoComplete="email"
+              placeholder="you@example.com"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              className="w-full rounded-xl border border-white/10 bg-slate-800/70 py-3 pl-10 pr-3 text-sm text-white placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+              required
+            />
+          </div>
+        </div>
+
+        <div>
+          <label
+            htmlFor="password"
+            className="mb-1.5 block text-xs font-medium text-slate-300"
+          >
+            Password
+          </label>
+          <div className="relative">
+            <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+            <input
+              id="password"
+              type={showPassword ? "text" : "password"}
+              name="password"
+              autoComplete="current-password"
+              placeholder="Enter your password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              className="w-full rounded-xl border border-white/10 bg-slate-800/70 py-3 pl-10 pr-11 text-sm text-white placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+              required
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((value) => !value)}
+              className="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-700/70 hover:text-white"
+              aria-label={showPassword ? "Hide password" : "Show password"}
+            >
+              {showPassword ? (
+                <EyeOff className="h-4 w-4" />
+              ) : (
+                <Eye className="h-4 w-4" />
+              )}
+            </button>
+          </div>
+        </div>
+
+        {error && (
+          <div className="rounded-xl border border-rose-500/20 bg-rose-500/10 px-3 py-2.5 text-sm text-rose-300">
+            {error}
+          </div>
+        )}
+
+        <button
+          type="submit"
+          disabled={loading}
+          className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-500 py-3 text-sm font-semibold text-white shadow-lg shadow-indigo-900/30 transition hover:bg-indigo-400 disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          {loading ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : (
+            <LogIn className="h-4 w-4" />
+          )}
+          {loading ? "Signing in…" : "Sign in"}
+        </button>
+      </form>
+    </AuthLayout>
+  );
 };
 
 export default Login;
