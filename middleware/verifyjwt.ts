@@ -1,33 +1,52 @@
-import { Request, Response, NextFunction } from 'express';
-import * as jwt from 'jsonwebtoken';
+import type { NextFunction, Request, Response } from "express";
+import jwt, { type JwtPayload } from "jsonwebtoken";
+import { JWT_SECRET } from "../config/env.ts";
 
-const secret = "MysecretWorld";
+export interface AuthUser {
+  _id: string;
+  name?: string;
+  email?: string;
+}
 
-export const isAuthorize = (req: Request, res: Response, next: NextFunction) => {
-    try {
-        // Get the token from headers
-        let token = req.headers["x-access-token"] || req.headers["authorization"];
-        if (Array.isArray(token)) token = token[0]; // Handle array case
+export type AuthenticatedRequest = Request & { user: AuthUser };
 
-        if (!token) {
-            return res.status(401).json({ message: "No token provided" });
-        }
+interface TokenPayload extends JwtPayload {
+  sub?: string;
+  name?: string;
+  email?: string;
+}
 
-        // If using "Bearer <token>" format, split to extract the token
-        if (token.startsWith("Bearer ")) {
-            token = token.slice(7, token.length);
-        }
+export const isAuthorize = (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    let token = req.headers["x-access-token"] || req.headers["authorization"];
+    if (Array.isArray(token)) token = token[0];
 
-        // Verify the token
-        const decoded = jwt.verify(token, secret);
-        req.user = decoded.user;
-        console.log(req.user);
-        
-        // Proceed to the next middleware
-        next();
-    // deno-lint-ignore no-explicit-any
-    } catch (error: any) {
-        // Handle token errors
-        return res.status(401).json({ message: "Unauthorized", error: error.message });
+    if (!token) {
+      return res.status(401).json({ success: false, message: "No token provided" });
     }
+
+    if (token.startsWith("Bearer ")) {
+      token = token.slice(7);
+    }
+
+    const decoded = jwt.verify(token, JWT_SECRET) as TokenPayload;
+    if (!decoded.sub) {
+      return res.status(401).json({ success: false, message: "Invalid token" });
+    }
+
+    (req as AuthenticatedRequest).user = {
+      _id: decoded.sub,
+      name: decoded.name,
+      email: decoded.email,
+    };
+
+    next();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Unauthorized";
+    return res.status(401).json({ success: false, message: "Unauthorized", error: message });
+  }
 };
