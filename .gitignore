@@ -1,6 +1,20 @@
+# Dependencies
 node_modules/
+
+# Next.js build output
+.next/
+out/
+next-env.d.ts
+
+# Legacy backend build output
 dist/
+
+# Environment files
 .env
 .env.local
-.DS_Store
+.env.*.local
+
+# Logs, TypeScript build info, and OS files
 *.log
+*.tsbuildinfo
+.DS_Store

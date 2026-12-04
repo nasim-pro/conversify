@@ -1,34 +1,41 @@
 {
   "name": "conversify",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "Real-time chat with audio and video calls",
+  "description": "Real-time chat with audio and video calls, built as a single Next.js application",
   "scripts": {
-    "dev": "concurrently -k -n api,web -c blue,magenta \"npm:dev:api\" \"npm:dev:web\"",
-    "dev:api": "tsx watch server.ts",
-    "dev:web": "npm --prefix conversify-client run dev",
-    "dev:web:lan": "npm --prefix conversify-client run dev -- --hostname 0.0.0.0",
-    "build": "tsc",
-    "build:web": "npm --prefix conversify-client run build",
-    "start": "node dist/server.js",
-    "start:web": "npm --prefix conversify-client start",
-    "check": "tsc --noEmit"
+    "dev": "NODE_ENV=development tsx watch --clear-screen=false server.ts",
+    "dev:lan": "NODE_ENV=development SERVER_HOST=0.0.0.0 tsx watch --clear-screen=false server.ts",
+    "build": "next build",
+    "start": "NODE_ENV=production tsx server.ts",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "smoke": "node scripts/smoke-test.mjs"
   },
   "dependencies": {
+    "@next/env": "^15.5.29",
     "bcryptjs": "^3.0.2",
-    "dotenv": "^16.4.7",
-    "express": "^4.21.2",
     "jsonwebtoken": "^9.0.2",
+    "lucide-react": "^0.474.0",
     "mongoose": "^8.9.5",
-    "socket.io": "^4.8.1"
+    "next": "^15.5.29",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "socket.io": "^4.8.1",
+    "socket.io-client": "^4.8.1",
+    "tsx": "^4.19.2"
   },
   "devDependencies": {
-    "@types/express": "^4.17.21",
+    "@eslint/eslintrc": "^3",
     "@types/jsonwebtoken": "^9.0.7",
     "@types/node": "^22.10.5",
-    "concurrently": "^9.1.2",
-    "tsx": "^4.19.2",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "^9",
+    "eslint-config-next": "^15.5.29",
+    "postcss": "^8",
+    "tailwindcss": "^3.4.1",
     "typescript": "^5.7.3"
   }
 }
