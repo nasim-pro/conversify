@@ -1,5 +1,9 @@
 import type { CallKind } from "./call";
-import type { ChatMessage, SendMessageAck } from "./message";
+import type {
+  ChatMessage,
+  MarkMessagesSeenAck,
+  SendMessageAck,
+} from "./message";
 
 /**
  * Canonical Socket.IO event names shared by the browser and the server.
@@ -10,6 +14,9 @@ export const SOCKET_EVENTS = {
   presenceUpdate: "presence:update",
   messageSend: "message:send",
   messageReceive: "message:receive",
+  messageDelivered: "message:delivered",
+  messageMarkSeen: "message:mark-seen",
+  messageSeen: "message:seen",
   typingUpdate: "typing:update",
   callOffer: "call:offer",
   callAnswer: "call:answer",
@@ -24,6 +31,23 @@ export const SOCKET_EVENTS = {
 export interface SendMessagePayload {
   receiverId: string;
   message: string;
+}
+
+/** Payload for marking every message in one conversation as seen. */
+export interface MarkMessagesSeenPayload {
+  peerId: string;
+}
+
+/** Notice that the peer received messages from the current user. */
+export interface MessageDeliveredEventPayload {
+  /** Id of the user whose device received the messages. */
+  by: string;
+}
+
+/** Notice that the peer has read messages from the current user. */
+export interface MessageSeenEventPayload {
+  /** Id of the user who read the messages. */
+  by: string;
 }
 
 /** Payload for starting or stopping a typing indicator. */
@@ -104,6 +128,10 @@ export interface ClientToServerEvents {
     payload: SendMessagePayload,
     ack?: (response: SendMessageAck) => void,
   ) => void;
+  [SOCKET_EVENTS.messageMarkSeen]: (
+    payload: MarkMessagesSeenPayload,
+    ack?: (response: MarkMessagesSeenAck) => void,
+  ) => void;
   [SOCKET_EVENTS.typingUpdate]: (payload: TypingUpdatePayload) => void;
   [SOCKET_EVENTS.callOffer]: (payload: CallOfferPayload) => void;
   [SOCKET_EVENTS.callAnswer]: (payload: CallAnswerPayload) => void;
@@ -116,6 +144,10 @@ export interface ClientToServerEvents {
 export interface ServerToClientEvents {
   [SOCKET_EVENTS.presenceUpdate]: (userIds: string[]) => void;
   [SOCKET_EVENTS.messageReceive]: (message: ChatMessage) => void;
+  [SOCKET_EVENTS.messageDelivered]: (
+    payload: MessageDeliveredEventPayload,
+  ) => void;
+  [SOCKET_EVENTS.messageSeen]: (payload: MessageSeenEventPayload) => void;
   [SOCKET_EVENTS.typingUpdate]: (payload: TypingEventPayload) => void;
   [SOCKET_EVENTS.callOffer]: (payload: CallOfferEventPayload) => void;
   [SOCKET_EVENTS.callAnswer]: (payload: CallAnswerEventPayload) => void;

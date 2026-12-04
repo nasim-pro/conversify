@@ -16,6 +16,7 @@ export async function GET() {
       login: "POST /api/users/login",
       users: "GET /api/users",
       profile: "GET /api/users/me",
+      conversations: "GET /api/messages/conversations",
       history: "GET /api/messages/history",
     },
   });

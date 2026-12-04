@@ -1,5 +1,9 @@
 import mongoose from "mongoose";
-import type { ChatMessage } from "../../types/message";
+import type {
+  ChatMessage,
+  ConversationSummary,
+  MessageStatus,
+} from "../../types/message";
 import {
   DEFAULT_HISTORY_LIMIT,
   MAX_HISTORY_LIMIT,
@@ -37,6 +41,8 @@ export const toChatMessage = (
     receiverId: String(raw.receiverId),
     message: String(raw.message),
     timestamp: new Date(raw.timestamp as string | number | Date).toISOString(),
+    // Older documents predate the status field, so treat them as sent.
+    status: (raw.status as MessageStatus | undefined) ?? "sent",
   };
 };
 
@@ -121,7 +127,145 @@ export const createChatMessage = async ({
     senderId,
     receiverId,
     message: text,
+    status: "sent",
   });
 
   return toChatMessage(created);
+};
+
+/**
+ * Marks one stored message as delivered to the recipient.
+ * Returns the updated message, or null when it no longer exists.
+ */
+export const markMessageAsDelivered = async (
+  messageId: string,
+): Promise<ChatMessage | null> => {
+  const updated = await Message.findByIdAndUpdate(
+    messageId,
+    { $set: { status: "delivered", deliveredAt: new Date() } },
+    { new: true },
+  ).lean();
+
+  return updated
+    ? toChatMessage(updated as unknown as Record<string, unknown>)
+    : null;
+};
+
+/**
+ * Marks every not-yet-delivered message addressed to a user as delivered.
+ * This runs when the user reconnects, so senders eventually see double ticks
+ * even if the recipient was offline when the message was written.
+ *
+ * Returns the unique sender ids that need a delivery notification.
+ */
+export const markIncomingMessagesAsDelivered = async (
+  receiverId: string,
+): Promise<string[]> => {
+  const pendingSenderIds = await Message.find({
+    receiverId,
+    status: "sent",
+  }).distinct("senderId");
+
+  if (pendingSenderIds.length === 0) return [];
+
+  await Message.updateMany(
+    { receiverId, status: "sent" },
+    { $set: { status: "delivered", deliveredAt: new Date() } },
+  );
+
+  return pendingSenderIds.map(String);
+};
+
+/**
+ * Marks every message from one peer to the reader as seen.
+ * Returns how many documents changed so callers can avoid empty broadcasts.
+ */
+export const markConversationAsSeen = async (
+  readerId: string,
+  peerId: string,
+): Promise<number> => {
+  const result = await Message.updateMany(
+    {
+      senderId: peerId,
+      receiverId: readerId,
+      status: { $ne: "seen" },
+    },
+    { $set: { status: "seen", seenAt: new Date() } },
+  );
+
+  return result.modifiedCount;
+};
+
+/** Shape returned by the conversation-summary aggregation below. */
+interface ConversationSummaryRow {
+  _id: string;
+  lastMessage: string;
+  lastTimestamp: Date;
+  lastSenderId: string;
+  lastStatus?: MessageStatus;
+  unreadCount: number;
+}
+
+/**
+ * Builds one row per contact the user has exchanged messages with.
+ * Each row contains the latest message and the number of unread incoming
+ * messages, which powers previews and badges in the contact list.
+ */
+export const getConversationSummaries = async (
+  currentUserId: string,
+): Promise<ConversationSummary[]> => {
+  const rows = await Message.aggregate<ConversationSummaryRow>([
+    {
+      $match: {
+        $or: [{ senderId: currentUserId }, { receiverId: currentUserId }],
+      },
+    },
+    {
+      // Normalise both directions into one "peer" id per conversation.
+      $addFields: {
+        peerId: {
+          $cond: [
+            { $eq: ["$senderId", currentUserId] },
+            "$receiverId",
+            "$senderId",
+          ],
+        },
+      },
+    },
+    { $sort: { timestamp: -1 } },
+    {
+      $group: {
+        _id: "$peerId",
+        lastMessage: { $first: "$message" },
+        lastTimestamp: { $first: "$timestamp" },
+        lastSenderId: { $first: "$senderId" },
+        lastStatus: { $first: "$status" },
+        unreadCount: {
+          $sum: {
+            $cond: [
+              {
+                $and: [
+                  { $eq: ["$receiverId", currentUserId] },
+                  { $ne: ["$status", "seen"] },
+                ],
+              },
+              1,
+              0,
+            ],
+          },
+        },
+      },
+    },
+    { $sort: { lastTimestamp: -1 } },
+    { $limit: 200 },
+  ]);
+
+  return rows.map((row) => ({
+    userId: String(row._id),
+    lastMessage: row.lastMessage,
+    lastTimestamp: new Date(row.lastTimestamp).toISOString(),
+    lastSenderId: String(row.lastSenderId),
+    lastStatus: row.lastStatus ?? "sent",
+    unreadCount: row.unreadCount,
+  }));
 };
