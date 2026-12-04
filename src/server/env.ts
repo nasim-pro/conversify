@@ -26,6 +26,22 @@ export const getServerPort = (): number => {
 export const getServerHost = (): string =>
   process.env.SERVER_HOST?.trim() || "0.0.0.0";
 
+/**
+ * Returns true when the unified server should serve HTTPS.
+ * This is needed for camera/microphone access from another device on the LAN,
+ * because browsers only expose those APIs in a secure context.
+ */
+export const isHttpsEnabled = (): boolean => {
+  const value = process.env.HTTPS?.trim().toLowerCase();
+  if (value === "true" || value === "1" || value === "yes") return true;
+  if (value === "false" || value === "0" || value === "no") return false;
+
+  // Supplying certificate paths implies HTTPS even without HTTPS=true.
+  return Boolean(
+    process.env.HTTPS_KEY_PATH?.trim() && process.env.HTTPS_CERT_PATH?.trim(),
+  );
+};
+
 /** Returns the MongoDB connection string. */
 export const getMongoUri = (): string =>
   process.env.MONGO_URI?.trim() || "mongodb://127.0.0.1:27017/conversify";
@@ -78,11 +94,17 @@ export const isAllowedOrigin = (origin: string | undefined): boolean => {
     const { hostname, protocol } = new URL(origin);
     if (protocol !== "http:" && protocol !== "https:") return false;
 
+    // Accept the private IPv4 ranges phones and laptops commonly use, plus
+    // mDNS names such as my-laptop.local.
+    const isPrivateIpv4 =
+      hostname.startsWith("192.168.") ||
+      hostname.startsWith("10.") ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(hostname);
+
     return (
       hostname === "localhost" ||
       hostname === "127.0.0.1" ||
-      hostname.startsWith("192.168.") ||
-      hostname.startsWith("10.") ||
+      isPrivateIpv4 ||
       hostname.endsWith(".local")
     );
   } catch {
