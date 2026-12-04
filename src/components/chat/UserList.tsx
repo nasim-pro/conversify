@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  Check,
+  CheckCheck,
   ChevronRight,
   LogOut,
   RefreshCw,
@@ -13,15 +15,46 @@ import Avatar from "@/components/ui/Avatar";
 import { apiFetch, ApiError } from "@/lib/api-client";
 import { clearSession } from "@/lib/auth-session";
 import { disconnectSocket } from "@/lib/socket-client";
-import type { User } from "@/types";
+import type { ConversationSummary, MessageStatus, User } from "@/types";
 
 interface UserListProps {
   currentUser: User;
   selectedUser: User | null;
   onlineUsers: Set<string>;
+  /** Latest message and unread count keyed by the other participant's id. */
+  conversations: Record<string, ConversationSummary>;
   onSelectUser: (user: User) => void;
   onLogout: () => void;
 }
+
+/** Formats a contact-list timestamp as a time, "Yesterday", or a short date. */
+const formatPreviewTime = (timestamp: string): string => {
+  const date = new Date(timestamp);
+  const today = new Date();
+  const yesterday = new Date();
+  yesterday.setDate(today.getDate() - 1);
+
+  if (date.toDateString() === today.toDateString()) {
+    return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  }
+
+  if (date.toDateString() === yesterday.toDateString()) return "Yesterday";
+
+  return date.toLocaleDateString([], { month: "short", day: "numeric" });
+};
+
+/** Renders the compact tick shown next to the user's latest sent message. */
+const PreviewStatus = ({ status }: { status?: MessageStatus }) => {
+  if (status === "seen") {
+    return <CheckCheck className="h-3.5 w-3.5 text-sky-300" />;
+  }
+
+  if (status === "delivered") {
+    return <CheckCheck className="h-3.5 w-3.5 text-indigo-300" />;
+  }
+
+  return <Check className="h-3.5 w-3.5 text-indigo-300" />;
+};
 
 /**
  * The contacts sidebar: current-user card, search, loading/error/empty states,
@@ -31,6 +64,7 @@ const UserList = ({
   currentUser,
   selectedUser,
   onlineUsers,
+  conversations,
   onSelectUser,
   onLogout,
 }: UserListProps) => {
@@ -92,6 +126,25 @@ const UserList = ({
         (user.email ?? "").toLowerCase().includes(term),
     );
   }, [search, users]);
+
+  // Most recent conversations first, then contacts with no history by name.
+  const sortedUsers = useMemo(() => {
+    return [...filteredUsers].sort((left, right) => {
+      const leftTime = conversations[left._id]?.lastTimestamp;
+      const rightTime = conversations[right._id]?.lastTimestamp;
+
+      if (leftTime && rightTime) {
+        return (
+          new Date(rightTime).getTime() - new Date(leftTime).getTime()
+        );
+      }
+
+      if (leftTime) return -1;
+      if (rightTime) return 1;
+
+      return left.name.localeCompare(right.name);
+    });
+  }, [filteredUsers, conversations]);
 
   return (
     <div className="flex h-full min-h-0 w-full flex-col bg-slate-900/70">
@@ -207,9 +260,13 @@ const UserList = ({
 
         {!loading &&
           !error &&
-          filteredUsers.map((user) => {
+          sortedUsers.map((user) => {
             const isActive = selectedUser?._id === user._id;
             const isOnline = onlineUsers.has(user._id);
+            const summary = conversations[user._id];
+            const unreadCount = summary?.unreadCount ?? 0;
+            const hasUnread = unreadCount > 0;
+            const isMine = summary?.lastSenderId === currentUser._id;
 
             return (
               <button
@@ -219,31 +276,74 @@ const UserList = ({
                 className={`mb-1 flex w-full items-center gap-3 rounded-xl p-2.5 text-left transition ${
                   isActive
                     ? "bg-indigo-500/15 ring-1 ring-indigo-400/30"
-                    : "hover:bg-slate-800/70"
+                    : hasUnread
+                      ? "bg-slate-800/60 hover:bg-slate-800"
+                      : "hover:bg-slate-800/70"
                 }`}
               >
                 <Avatar name={user.name} online={isOnline} />
                 <div className="min-w-0 flex-1">
                   <p
-                    className={`truncate text-sm font-medium ${
-                      isActive ? "text-white" : "text-slate-200"
+                    className={`truncate text-sm ${
+                      hasUnread
+                        ? "font-semibold text-white"
+                        : isActive
+                          ? "font-medium text-white"
+                          : "font-medium text-slate-200"
                     }`}
                   >
                     {user.name}
                   </p>
-                  <p className="truncate text-xs text-slate-500">
-                    {isOnline ? (
+                  <p
+                    className={`flex items-center gap-1 truncate text-xs ${
+                      hasUnread ? "text-slate-300" : "text-slate-500"
+                    }`}
+                    title={summary?.lastMessage}
+                  >
+                    {summary ? (
+                      <>
+                        {isMine && <PreviewStatus status={summary.lastStatus} />}
+                        <span className="truncate">
+                          {isMine ? "You: " : ""}
+                          {summary.lastMessage}
+                        </span>
+                      </>
+                    ) : isOnline ? (
                       <span className="text-emerald-400">Online</span>
                     ) : (
-                      user.email ?? "Offline"
+                      <span className="truncate">
+                        {user.email ?? "Offline"}
+                      </span>
                     )}
                   </p>
                 </div>
-                <ChevronRight
-                  className={`h-4 w-4 shrink-0 ${
-                    isActive ? "text-indigo-300" : "text-slate-600"
-                  }`}
-                />
+
+                <div className="flex shrink-0 flex-col items-end gap-1">
+                  {summary && (
+                    <span
+                      className={`text-[10px] ${
+                        hasUnread ? "text-indigo-300" : "text-slate-500"
+                      }`}
+                    >
+                      {formatPreviewTime(summary.lastTimestamp)}
+                    </span>
+                  )}
+
+                  {hasUnread ? (
+                    <span
+                      className="flex h-5 min-w-5 items-center justify-center rounded-full bg-indigo-500 px-1.5 text-[10px] font-semibold text-white shadow"
+                      aria-label={`${unreadCount} unread messages`}
+                    >
+                      {unreadCount > 99 ? "99+" : unreadCount}
+                    </span>
+                  ) : !summary ? (
+                    <ChevronRight
+                      className={`h-4 w-4 ${
+                        isActive ? "text-indigo-300" : "text-slate-600"
+                      }`}
+                    />
+                  ) : null}
+                </div>
               </button>
             );
           })}

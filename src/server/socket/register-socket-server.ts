@@ -1,7 +1,10 @@
 import { SOCKET_EVENTS } from "../../types/socket-events";
 import { authenticateSocket } from "./authenticate-socket";
 import { registerCallHandlers } from "./call-events";
-import { registerMessageHandlers } from "./message-events";
+import {
+  notifyPendingDeliveries,
+  registerMessageHandlers,
+} from "./message-events";
 import {
   getOnlineUserIds,
   markUserOffline,
@@ -39,6 +42,9 @@ export const registerSocketServer = (io: ConversifyServer): void => {
 
     registerMessageHandlers(io, socket);
     registerCallHandlers(io, socket);
+
+    // Upgrade messages that were queued while this user was offline.
+    void notifyPendingDeliveries(io, userId);
 
     socket.on("disconnect", () => {
       const peerId = socket.data.peerId;

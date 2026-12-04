@@ -10,7 +10,7 @@ import {
 import Avatar from "@/components/ui/Avatar";
 import CallPanel from "@/components/call/CallPanel";
 import ChatWindow from "@/components/chat/ChatWindow";
-import type { CallKind, User, WebRTCCall } from "@/types";
+import type { CallKind, ChatMessage, User, WebRTCCall } from "@/types";
 
 interface CommunicationPanelProps {
   currentUser: User;
@@ -18,6 +18,10 @@ interface CommunicationPanelProps {
   onlineUsers: Set<string>;
   call: WebRTCCall;
   onBack: () => void;
+  /** Lets the workspace update the contact-list preview after a send. */
+  onOutgoingMessage?: (message: ChatMessage) => void;
+  /** Clears the unread badge once the open conversation is read. */
+  onMarkedSeen?: (peerId: string) => void;
 }
 
 type Tab = "chat" | CallKind;
@@ -39,6 +43,8 @@ const CommunicationPanel = ({
   onlineUsers,
   call,
   onBack,
+  onOutgoingMessage,
+  onMarkedSeen,
 }: CommunicationPanelProps) => {
   const [activeTab, setActiveTab] = useState<Tab>("chat");
   const isOnline = onlineUsers.has(selectedUser._id);
@@ -121,7 +127,12 @@ const CommunicationPanel = ({
             }}
           />
         ) : activeTab === "chat" ? (
-          <ChatWindow currentUser={currentUser} selectedUser={selectedUser} />
+          <ChatWindow
+            currentUser={currentUser}
+            selectedUser={selectedUser}
+            onOutgoingMessage={onOutgoingMessage}
+            onMarkedSeen={onMarkedSeen}
+          />
         ) : (
           <CallPanel call={call} contact={selectedUser} defaultKind={activeTab} />
         )}

@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
+  Check,
+  CheckCheck,
   Clock3,
   MessageSquare,
   RefreshCw,
@@ -11,16 +13,55 @@ import {
 import { apiFetch, ApiError } from "@/lib/api-client";
 import { clearSession } from "@/lib/auth-session";
 import { disconnectSocket, getSocket } from "@/lib/socket-client";
-import type { ChatMessage, SendMessageAck, User } from "@/types";
+import type {
+  ChatMessage,
+  MessageStatus,
+  SendMessageAck,
+  User,
+} from "@/types";
 import {
   SOCKET_EVENTS,
+  type MessageDeliveredEventPayload,
+  type MessageSeenEventPayload,
   type TypingEventPayload,
 } from "@/types/socket-events";
 
 interface ChatWindowProps {
   currentUser: User;
   selectedUser: User;
+  /** Updates the contact-list preview when a message is sent. */
+  onOutgoingMessage?: (message: ChatMessage) => void;
+  /** Clears the unread badge once this conversation is read. */
+  onMarkedSeen?: (peerId: string) => void;
 }
+
+/**
+ * Renders WhatsApp-style delivery ticks:
+ * one check for sent, two for delivered, and two blue checks for seen.
+ */
+const DeliveryTicks = ({ status }: { status?: MessageStatus }) => {
+  if (status === "seen") {
+    return (
+      <span title="Seen" aria-label="Seen">
+        <CheckCheck className="h-3.5 w-3.5 text-sky-200" />
+      </span>
+    );
+  }
+
+  if (status === "delivered") {
+    return (
+      <span title="Delivered" aria-label="Delivered">
+        <CheckCheck className="h-3.5 w-3.5 text-indigo-100/80" />
+      </span>
+    );
+  }
+
+  return (
+    <span title="Sent" aria-label="Sent">
+      <Check className="h-3.5 w-3.5 text-indigo-100/70" />
+    </span>
+  );
+};
 
 /** Formats a message timestamp as a local 12/24-hour clock time. */
 const formatTime = (timestamp: string | number): string =>
@@ -50,7 +91,12 @@ const formatDay = (timestamp: string | number): string => {
  * The conversation view: loads history, renders messages and typing state,
  * sends messages optimistically, and reconciles them with the server ack.
  */
-const ChatWindow = ({ currentUser, selectedUser }: ChatWindowProps) => {
+const ChatWindow = ({
+  currentUser,
+  selectedUser,
+  onOutgoingMessage,
+  onMarkedSeen,
+}: ChatWindowProps) => {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(true);
@@ -62,6 +108,18 @@ const ChatWindow = ({ currentUser, selectedUser }: ChatWindowProps) => {
   const endRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  /**
+   * Tells the server that the open conversation has been read. The server then
+   * emits a `message:seen` receipt to the other participant.
+   */
+  const markConversationSeen = useCallback(() => {
+    const socket = getSocket();
+    socket.emit(SOCKET_EVENTS.messageMarkSeen, {
+      peerId: selectedUser._id,
+    });
+    onMarkedSeen?.(selectedUser._id);
+  }, [selectedUser._id, onMarkedSeen]);
 
   // Load history whenever the selected contact changes or the user retries.
   useEffect(() => {
@@ -100,7 +158,13 @@ const ChatWindow = ({ currentUser, selectedUser }: ChatWindowProps) => {
     };
   }, [currentUser._id, selectedUser._id, reloadKey]);
 
-  // Listen for live messages and typing updates for the open conversation.
+  // Opening a conversation (or reloading its history) marks it as read.
+  useEffect(() => {
+    if (loading || historyError) return;
+    markConversationSeen();
+  }, [loading, historyError, markConversationSeen]);
+
+  // Listen for live messages, receipts, and typing updates for this chat.
   useEffect(() => {
     const socket = getSocket();
 
@@ -113,6 +177,33 @@ const ChatWindow = ({ currentUser, selectedUser }: ChatWindowProps) => {
           : [...previous, incoming],
       );
       setPeerTyping(false);
+      markConversationSeen();
+    };
+
+    const handleDelivered = ({ by }: MessageDeliveredEventPayload) => {
+      if (by !== selectedUser._id) return;
+
+      setMessages((previous) =>
+        previous.map((item) =>
+          item.senderId === currentUser._id &&
+          item.receiverId === by &&
+          item.status !== "seen"
+            ? { ...item, status: "delivered" }
+            : item,
+        ),
+      );
+    };
+
+    const handleSeen = ({ by }: MessageSeenEventPayload) => {
+      if (by !== selectedUser._id) return;
+
+      setMessages((previous) =>
+        previous.map((item) =>
+          item.senderId === currentUser._id && item.receiverId === by
+            ? { ...item, status: "seen" }
+            : item,
+        ),
+      );
     };
 
     const handleTyping = (payload: TypingEventPayload) => {
@@ -122,17 +213,25 @@ const ChatWindow = ({ currentUser, selectedUser }: ChatWindowProps) => {
     };
 
     socket.on(SOCKET_EVENTS.messageReceive, handleReceive);
+    socket.on(SOCKET_EVENTS.messageDelivered, handleDelivered);
+    socket.on(SOCKET_EVENTS.messageSeen, handleSeen);
     socket.on(SOCKET_EVENTS.typingUpdate, handleTyping);
 
     return () => {
       socket.off(SOCKET_EVENTS.messageReceive, handleReceive);
+      socket.off(SOCKET_EVENTS.messageDelivered, handleDelivered);
+      socket.off(SOCKET_EVENTS.messageSeen, handleSeen);
       socket.off(SOCKET_EVENTS.typingUpdate, handleTyping);
       socket.emit(SOCKET_EVENTS.typingUpdate, {
         to: selectedUser._id,
         isTyping: false,
       });
     };
-  }, [selectedUser._id]);
+  }, [
+    currentUser._id,
+    selectedUser._id,
+    markConversationSeen,
+  ]);
 
   // Keep the newest message visible after sends and incoming messages.
   useEffect(() => {
@@ -176,6 +275,7 @@ const ChatWindow = ({ currentUser, selectedUser }: ChatWindowProps) => {
     };
 
     setMessages((previous) => [...previous, optimisticMessage]);
+    onOutgoingMessage?.(optimisticMessage);
     setMessage("");
     setSendError(null);
     socket.emit(SOCKET_EVENTS.typingUpdate, {
@@ -211,12 +311,21 @@ const ChatWindow = ({ currentUser, selectedUser }: ChatWindowProps) => {
           }),
         );
 
+        if (ack.ok && ack.message) {
+          onOutgoingMessage?.({ ...ack.message, pending: false });
+        }
+
         if (!ack.ok) {
           setSendError(ack.error ?? "Message failed to send.");
         }
       },
     );
-  }, [currentUser._id, message, selectedUser._id]);
+  }, [
+    currentUser._id,
+    message,
+    onOutgoingMessage,
+    selectedUser._id,
+  ]);
 
   /** Updates the composer text and broadcasts a debounced typing indicator. */
   const handleChange = (event: React.ChangeEvent<HTMLTextAreaElement>) => {
@@ -331,8 +440,11 @@ const ChatWindow = ({ currentUser, selectedUser }: ChatWindowProps) => {
                       {mine && item.pending && (
                         <Clock3 className="h-3 w-3 animate-pulse" />
                       )}
-                      {mine && item.failed && (
+                      {mine && !item.pending && item.failed && (
                         <AlertCircle className="h-3 w-3 text-rose-300" />
+                      )}
+                      {mine && !item.pending && !item.failed && (
+                        <DeliveryTicks status={item.status} />
                       )}
                     </div>
                   </div>
