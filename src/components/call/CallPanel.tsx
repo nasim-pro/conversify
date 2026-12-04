@@ -12,9 +12,8 @@ import {
   VideoOff,
   X,
 } from "lucide-react";
-import Avatar from "./Avatar";
-import type { User } from "../types";
-import type { CallKind, WebRTCCall } from "../hooks/useWebRTCCall";
+import Avatar from "@/components/ui/Avatar";
+import type { CallKind, User, WebRTCCall } from "@/types";
 
 interface CallPanelProps {
   call: WebRTCCall;
@@ -23,6 +22,10 @@ interface CallPanelProps {
   onClose?: () => void;
 }
 
+/**
+ * Renders every call UI state: incoming, idle, connecting, active audio/video,
+ * and errors. Media streams are bound to hidden audio/video elements.
+ */
 const CallPanel = ({ call, contact, defaultKind, onClose }: CallPanelProps) => {
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
@@ -33,19 +36,27 @@ const CallPanel = ({ call, contact, defaultKind, onClose }: CallPanelProps) => {
   const isBusy = ["calling", "active", "incoming"].includes(call.status);
 
   useEffect(() => {
-    if (localVideoRef.current) localVideoRef.current.srcObject = call.localStream;
+    if (localVideoRef.current) {
+      localVideoRef.current.srcObject = call.localStream;
+    }
   }, [call.localStream, kind]);
 
   useEffect(() => {
-    if (remoteVideoRef.current) remoteVideoRef.current.srcObject = call.remoteStream;
+    if (remoteVideoRef.current) {
+      remoteVideoRef.current.srcObject = call.remoteStream;
+    }
   }, [call.remoteStream, kind]);
 
   useEffect(() => {
-    if (localAudioRef.current) localAudioRef.current.srcObject = call.localStream;
+    if (localAudioRef.current) {
+      localAudioRef.current.srcObject = call.localStream;
+    }
   }, [call.localStream, kind]);
 
   useEffect(() => {
-    if (remoteAudioRef.current) remoteAudioRef.current.srcObject = call.remoteStream;
+    if (remoteAudioRef.current) {
+      remoteAudioRef.current.srcObject = call.remoteStream;
+    }
   }, [call.remoteStream, kind]);
 
   if (call.status === "incoming" && call.incoming) {
@@ -95,8 +106,8 @@ const CallPanel = ({ call, contact, defaultKind, onClose }: CallPanelProps) => {
             Start {defaultKind === "audio" ? "an" : "a"} {defaultKind} call
           </h3>
           <p className="mt-1 max-w-xs text-sm text-slate-400">
-            {contact.name} will get a call request. Make sure they have Conversify
-            open in a browser tab.
+            {contact.name} will get a call request. Make sure they have
+            Conversify open in a browser tab.
           </p>
         </div>
         <button
@@ -221,7 +232,11 @@ const CallPanel = ({ call, contact, defaultKind, onClose }: CallPanelProps) => {
           }`}
           aria-label={call.muted ? "Unmute microphone" : "Mute microphone"}
         >
-          {call.muted ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
+          {call.muted ? (
+            <MicOff className="h-5 w-5" />
+          ) : (
+            <Mic className="h-5 w-5" />
+          )}
         </button>
 
         {kind === "video" && (

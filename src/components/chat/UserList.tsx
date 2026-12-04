@@ -9,10 +9,11 @@ import {
   Search,
   Users,
 } from "lucide-react";
-import Avatar from "./Avatar";
-import { apiFetch, ApiError, clearSession } from "../utils/api";
-import { disconnectSocket } from "../utils/socket";
-import type { User } from "../types";
+import Avatar from "@/components/ui/Avatar";
+import { apiFetch, ApiError } from "@/lib/api-client";
+import { clearSession } from "@/lib/auth-session";
+import { disconnectSocket } from "@/lib/socket-client";
+import type { User } from "@/types";
 
 interface UserListProps {
   currentUser: User;
@@ -22,6 +23,10 @@ interface UserListProps {
   onLogout: () => void;
 }
 
+/**
+ * The contacts sidebar: current-user card, search, loading/error/empty states,
+ * presence dots, and contact selection.
+ */
 const UserList = ({
   currentUser,
   selectedUser,
@@ -36,26 +41,31 @@ const UserList = ({
   const [reloadKey, setReloadKey] = useState(0);
   const router = useRouter();
 
+  // Load the contact list once per user and on manual retry.
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
     setError(null);
 
-    apiFetch<{ data: User[] }>("/api/user")
+    apiFetch<{ data: User[] }>("/api/users")
       .then((data) => {
         if (cancelled) return;
+
+        // The API already excludes the caller; the filter is a defensive guard.
         setUsers(
           (data.data ?? []).filter((user) => user._id !== currentUser._id),
         );
       })
       .catch((requestError) => {
         if (cancelled) return;
+
         if (requestError instanceof ApiError && requestError.status === 401) {
           clearSession();
           disconnectSocket();
           router.replace("/login");
           return;
         }
+
         setError(
           requestError instanceof Error
             ? requestError.message
@@ -71,9 +81,11 @@ const UserList = ({
     };
   }, [currentUser._id, reloadKey, router]);
 
+  // Filter contacts by name or email as the user types.
   const filteredUsers = useMemo(() => {
     const term = search.trim().toLowerCase();
     if (!term) return users;
+
     return users.filter(
       (user) =>
         user.name.toLowerCase().includes(term) ||
@@ -94,7 +106,7 @@ const UserList = ({
                 Conversify
               </p>
               <p className="truncate text-xs text-slate-400">
-                Real-time chat & calls
+                Real-time chat &amp; calls
               </p>
             </div>
           </div>

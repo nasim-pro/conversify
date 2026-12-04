@@ -10,6 +10,7 @@ interface AuthLayoutProps {
   footer?: ReactNode;
 }
 
+/** Shared split-screen shell used by the login and registration pages. */
 const AuthLayout = ({ title, subtitle, children, footer }: AuthLayoutProps) => {
   return (
     <main className="relative flex min-h-[100dvh] items-center justify-center overflow-hidden px-4 py-8 sm:px-6 lg:px-8">
@@ -65,7 +66,11 @@ const AuthLayout = ({ title, subtitle, children, footer }: AuthLayoutProps) => {
             <div className="mt-6">{children}</div>
           </div>
 
-          {footer && <div className="mt-5 text-center text-sm text-slate-300">{footer}</div>}
+          {footer && (
+            <div className="mt-5 text-center text-sm text-slate-300">
+              {footer}
+            </div>
+          )}
         </section>
       </div>
     </main>

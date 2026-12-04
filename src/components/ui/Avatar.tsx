@@ -26,21 +26,26 @@ interface AvatarProps {
   style?: CSSProperties;
 }
 
-const initialsFor = (name: string) => {
+/** Builds one or two uppercase initials from a display name. */
+const initialsFor = (name: string): string => {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return "?";
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 };
 
-const paletteFor = (name: string) => {
+/** Picks a stable gradient palette based on the name. */
+const paletteFor = (name: string): string => {
   let hash = 0;
-  for (let i = 0; i < name.length; i += 1) {
-    hash = name.charCodeAt(i) + ((hash << 5) - hash);
+  for (let index = 0; index < name.length; index += 1) {
+    hash = name.charCodeAt(index) + ((hash << 5) - hash);
   }
+
   return PALETTES[Math.abs(hash) % PALETTES.length];
 };
 
+/** Displays a colourful initials avatar with an optional presence dot. */
 const Avatar = ({
   name,
   size = "md",
@@ -58,6 +63,7 @@ const Avatar = ({
       >
         {initialsFor(name)}
       </div>
+
       {online !== undefined && (
         <span
           className={`absolute bottom-0 right-0 block h-3 w-3 rounded-full border-2 border-slate-900 ${

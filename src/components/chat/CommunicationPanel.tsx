@@ -7,13 +7,12 @@ import {
   Phone,
   Video,
 } from "lucide-react";
-import Avatar from "./Avatar";
-import CallPanel from "./CallPanel";
-import ChatWindow from "./ChatWindow";
-import type { CallKind, WebRTCCall } from "../hooks/useWebRTCCall";
-import type { User } from "../types";
+import Avatar from "@/components/ui/Avatar";
+import CallPanel from "@/components/call/CallPanel";
+import ChatWindow from "@/components/chat/ChatWindow";
+import type { CallKind, User, WebRTCCall } from "@/types";
 
-interface CommunicationProps {
+interface CommunicationPanelProps {
   currentUser: User;
   selectedUser: User;
   onlineUsers: Set<string>;
@@ -29,21 +28,28 @@ const TABS: Array<{ id: Tab; label: string; icon: typeof Phone }> = [
   { id: "video", label: "Video", icon: Video },
 ];
 
-const Communication = ({
+/**
+ * The right-hand workspace for a selected contact.
+ * Switches between chat, audio call, and video call, and shows call UI instead
+ * of the tabs whenever a call is in progress.
+ */
+const CommunicationPanel = ({
   currentUser,
   selectedUser,
   onlineUsers,
   call,
   onBack,
-}: CommunicationProps) => {
+}: CommunicationPanelProps) => {
   const [activeTab, setActiveTab] = useState<Tab>("chat");
   const isOnline = onlineUsers.has(selectedUser._id);
   const inCall = call.status !== "idle";
 
+  // Always return to chat when the user picks a different contact.
   useEffect(() => {
     setActiveTab("chat");
   }, [selectedUser._id]);
 
+  /** Ends any active call before navigating back to the contact list. */
   const handleBack = () => {
     if (inCall) call.endCall();
     onBack();
@@ -80,6 +86,7 @@ const Communication = ({
           {TABS.map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id && !inCall;
+
             return (
               <button
                 key={tab.id}
@@ -123,4 +130,4 @@ const Communication = ({
   );
 };
 
-export default Communication;
+export default CommunicationPanel;

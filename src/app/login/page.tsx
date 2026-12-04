@@ -4,16 +4,13 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Eye, EyeOff, Loader2, Lock, LogIn, Mail } from "lucide-react";
-import AuthLayout from "../../components/AuthLayout";
-import {
-  apiFetch,
-  ApiError,
-  getToken,
-  storeSession,
-} from "../../utils/api";
-import type { User } from "../../types";
+import AuthLayout from "@/components/auth/AuthLayout";
+import { apiFetch, ApiError } from "@/lib/api-client";
+import { getToken, storeSession } from "@/lib/auth-session";
+import type { User } from "@/types";
 
-const Login = () => {
+/** Email/password sign-in page. */
+const LoginPage = () => {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -21,10 +18,12 @@ const Login = () => {
   const [loading, setLoading] = useState(false);
   const router = useRouter();
 
+  // Signed-in users should not see the login page again.
   useEffect(() => {
     if (getToken()) router.replace("/");
   }, [router]);
 
+  /** Submits credentials, stores the returned session, and opens the chat. */
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     setError(null);
@@ -32,12 +31,13 @@ const Login = () => {
 
     try {
       const data = await apiFetch<{ token: string; user: User }>(
-        "/api/user/login",
+        "/api/users/login",
         {
           method: "POST",
           body: JSON.stringify({ email: email.trim(), password }),
         },
       );
+
       storeSession(data.token, data.user);
       router.replace("/");
     } catch (requestError) {
@@ -149,4 +149,4 @@ const Login = () => {
   );
 };
 
-export default Login;
+export default LoginPage;

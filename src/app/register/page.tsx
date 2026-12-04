@@ -12,16 +12,13 @@ import {
   User as UserIcon,
   UserPlus,
 } from "lucide-react";
-import AuthLayout from "../../components/AuthLayout";
-import {
-  apiFetch,
-  ApiError,
-  getToken,
-  storeSession,
-} from "../../utils/api";
-import type { User } from "../../types";
+import AuthLayout from "@/components/auth/AuthLayout";
+import { apiFetch, ApiError } from "@/lib/api-client";
+import { getToken, storeSession } from "@/lib/auth-session";
+import type { User } from "@/types";
 
-const SignUp = () => {
+/** Account creation page. Registration returns a ready-to-use session. */
+const RegisterPage = () => {
   const [formData, setFormData] = useState({
     name: "",
     email: "",
@@ -33,10 +30,12 @@ const SignUp = () => {
   const [loading, setLoading] = useState(false);
   const router = useRouter();
 
+  // Signed-in users should not see the registration page again.
   useEffect(() => {
     if (getToken()) router.replace("/");
   }, [router]);
 
+  /** Keeps the controlled form state in sync with text inputs. */
   const handleChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     setFormData((previous) => ({
       ...previous,
@@ -44,6 +43,10 @@ const SignUp = () => {
     }));
   };
 
+  /**
+   * Validates the password fields, creates the account, and stores the session
+   * returned by the API so the user lands directly in the chat.
+   */
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError(null);
@@ -61,28 +64,19 @@ const SignUp = () => {
     setLoading(true);
 
     try {
-      await apiFetch("/api/user", {
-        method: "POST",
-        body: JSON.stringify({
-          name: formData.name.trim(),
-          email: formData.email.trim(),
-          password: formData.password,
-        }),
-      });
-
-      // Sign the new user in immediately for a smoother first-run experience.
-      const loginData = await apiFetch<{ token: string; user: User }>(
-        "/api/user/login",
+      const session = await apiFetch<{ token: string; user: User }>(
+        "/api/users",
         {
           method: "POST",
           body: JSON.stringify({
+            name: formData.name.trim(),
             email: formData.email.trim(),
             password: formData.password,
           }),
         },
       );
 
-      storeSession(loginData.token, loginData.user);
+      storeSession(session.token, session.user);
       router.replace("/");
     } catch (requestError) {
       setError(
@@ -239,4 +233,4 @@ const SignUp = () => {
   );
 };
 
-export default SignUp;
+export default RegisterPage;

@@ -8,22 +8,29 @@ import {
   RefreshCw,
   Send,
 } from "lucide-react";
-import { apiFetch, ApiError, clearSession } from "../utils/api";
-import { disconnectSocket, getSocket } from "../utils/socket";
-import type { ChatMessage, SendMessageAck, User } from "../types";
+import { apiFetch, ApiError } from "@/lib/api-client";
+import { clearSession } from "@/lib/auth-session";
+import { disconnectSocket, getSocket } from "@/lib/socket-client";
+import type { ChatMessage, SendMessageAck, User } from "@/types";
+import {
+  SOCKET_EVENTS,
+  type TypingEventPayload,
+} from "@/types/socket-events";
 
 interface ChatWindowProps {
   currentUser: User;
   selectedUser: User;
 }
 
-const formatTime = (timestamp: string | number) =>
+/** Formats a message timestamp as a local 12/24-hour clock time. */
+const formatTime = (timestamp: string | number): string =>
   new Date(timestamp).toLocaleTimeString([], {
     hour: "2-digit",
     minute: "2-digit",
   });
 
-const formatDay = (timestamp: string | number) => {
+/** Formats a date as "Today", "Yesterday", or a short calendar date. */
+const formatDay = (timestamp: string | number): string => {
   const date = new Date(timestamp);
   const today = new Date();
   const yesterday = new Date();
@@ -31,6 +38,7 @@ const formatDay = (timestamp: string | number) => {
 
   if (date.toDateString() === today.toDateString()) return "Today";
   if (date.toDateString() === yesterday.toDateString()) return "Yesterday";
+
   return date.toLocaleDateString([], {
     month: "short",
     day: "numeric",
@@ -38,6 +46,10 @@ const formatDay = (timestamp: string | number) => {
   });
 };
 
+/**
+ * The conversation view: loads history, renders messages and typing state,
+ * sends messages optimistically, and reconciles them with the server ack.
+ */
 const ChatWindow = ({ currentUser, selectedUser }: ChatWindowProps) => {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [message, setMessage] = useState("");
@@ -51,6 +63,7 @@ const ChatWindow = ({ currentUser, selectedUser }: ChatWindowProps) => {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // Load history whenever the selected contact changes or the user retries.
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
@@ -59,19 +72,21 @@ const ChatWindow = ({ currentUser, selectedUser }: ChatWindowProps) => {
     setPeerTyping(false);
 
     apiFetch<{ messages: ChatMessage[] }>(
-      `/api/message/history?currentUserId=${currentUser._id}&selectedUserId=${selectedUser._id}&limit=100`,
+      `/api/messages/history?selectedUserId=${selectedUser._id}&limit=100`,
     )
       .then((data) => {
         if (!cancelled) setMessages(data.messages ?? []);
       })
       .catch((error) => {
         if (cancelled) return;
+
         if (error instanceof ApiError && error.status === 401) {
           clearSession();
           disconnectSocket();
           window.location.href = "/login";
           return;
         }
+
         setHistoryError(
           error instanceof Error ? error.message : "Could not load messages.",
         );
@@ -85,11 +100,13 @@ const ChatWindow = ({ currentUser, selectedUser }: ChatWindowProps) => {
     };
   }, [currentUser._id, selectedUser._id, reloadKey]);
 
+  // Listen for live messages and typing updates for the open conversation.
   useEffect(() => {
     const socket = getSocket();
 
     const handleReceive = (incoming: ChatMessage) => {
       if (incoming.senderId !== selectedUser._id) return;
+
       setMessages((previous) =>
         previous.some((item) => item._id === incoming._id)
           ? previous
@@ -98,47 +115,59 @@ const ChatWindow = ({ currentUser, selectedUser }: ChatWindowProps) => {
       setPeerTyping(false);
     };
 
-    const handleTyping = (payload: { from?: string; isTyping?: boolean }) => {
+    const handleTyping = (payload: TypingEventPayload) => {
       if (payload?.from === selectedUser._id) {
         setPeerTyping(Boolean(payload.isTyping));
       }
     };
 
-    socket.on("receive_message", handleReceive);
-    socket.on("typing", handleTyping);
+    socket.on(SOCKET_EVENTS.messageReceive, handleReceive);
+    socket.on(SOCKET_EVENTS.typingUpdate, handleTyping);
 
     return () => {
-      socket.off("receive_message", handleReceive);
-      socket.off("typing", handleTyping);
-      socket.emit("typing", { to: selectedUser._id, isTyping: false });
+      socket.off(SOCKET_EVENTS.messageReceive, handleReceive);
+      socket.off(SOCKET_EVENTS.typingUpdate, handleTyping);
+      socket.emit(SOCKET_EVENTS.typingUpdate, {
+        to: selectedUser._id,
+        isTyping: false,
+      });
     };
   }, [selectedUser._id]);
 
+  // Keep the newest message visible after sends and incoming messages.
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages, peerTyping, selectedUser._id]);
 
+  // Grow the composer with its content up to a comfortable maximum height.
   useEffect(() => {
     const textarea = textareaRef.current;
     if (!textarea) return;
+
     textarea.style.height = "auto";
     textarea.style.height = `${Math.min(textarea.scrollHeight, 128)}px`;
   }, [message]);
 
+  // Clear the typing debounce timer when the component unmounts.
   useEffect(() => {
     return () => {
       if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
     };
   }, []);
 
+  /**
+   * Sends the composer text optimistically.
+   * The temporary message is replaced by the server copy on ack, or marked as
+   * failed when the socket is offline or the server rejects it.
+   */
   const sendMessage = useCallback(() => {
     const text = message.trim();
     if (!text) return;
 
     const socket = getSocket();
-    const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    const optimistic: ChatMessage = {
-      _id: tempId,
+    const temporaryId = `temp-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const optimisticMessage: ChatMessage = {
+      _id: temporaryId,
       senderId: currentUser._id,
       receiverId: selectedUser._id,
       message: text,
@@ -146,15 +175,18 @@ const ChatWindow = ({ currentUser, selectedUser }: ChatWindowProps) => {
       pending: true,
     };
 
-    setMessages((previous) => [...previous, optimistic]);
+    setMessages((previous) => [...previous, optimisticMessage]);
     setMessage("");
     setSendError(null);
-    socket.emit("typing", { to: selectedUser._id, isTyping: false });
+    socket.emit(SOCKET_EVENTS.typingUpdate, {
+      to: selectedUser._id,
+      isTyping: false,
+    });
 
     if (!socket.connected) {
       setMessages((previous) =>
         previous.map((item) =>
-          item._id === tempId
+          item._id === temporaryId
             ? { ...item, pending: false, failed: true }
             : item,
         ),
@@ -164,18 +196,21 @@ const ChatWindow = ({ currentUser, selectedUser }: ChatWindowProps) => {
     }
 
     socket.emit(
-      "send_message",
+      SOCKET_EVENTS.messageSend,
       { receiverId: selectedUser._id, message: text },
       (ack: SendMessageAck) => {
         setMessages((previous) =>
           previous.map((item) => {
-            if (item._id !== tempId) return item;
+            if (item._id !== temporaryId) return item;
+
             if (ack.ok && ack.message) {
               return { ...ack.message, pending: false };
             }
+
             return { ...item, pending: false, failed: true };
           }),
         );
+
         if (!ack.ok) {
           setSendError(ack.error ?? "Message failed to send.");
         }
@@ -183,15 +218,22 @@ const ChatWindow = ({ currentUser, selectedUser }: ChatWindowProps) => {
     );
   }, [currentUser._id, message, selectedUser._id]);
 
+  /** Updates the composer text and broadcasts a debounced typing indicator. */
   const handleChange = (event: React.ChangeEvent<HTMLTextAreaElement>) => {
     setMessage(event.target.value);
 
     const socket = getSocket();
-    socket.emit("typing", { to: selectedUser._id, isTyping: true });
+    socket.emit(SOCKET_EVENTS.typingUpdate, {
+      to: selectedUser._id,
+      isTyping: true,
+    });
 
     if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
     typingTimeoutRef.current = setTimeout(() => {
-      socket.emit("typing", { to: selectedUser._id, isTyping: false });
+      socket.emit(SOCKET_EVENTS.typingUpdate, {
+        to: selectedUser._id,
+        isTyping: false,
+      });
     }, 1200);
   };
 
@@ -262,7 +304,9 @@ const ChatWindow = ({ currentUser, selectedUser }: ChatWindowProps) => {
                   </div>
                 )}
 
-                <div className={`flex ${mine ? "justify-end" : "justify-start"}`}>
+                <div
+                  className={`flex ${mine ? "justify-end" : "justify-start"}`}
+                >
                   <div
                     className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm shadow-sm sm:max-w-[70%] ${
                       mine
@@ -275,7 +319,9 @@ const ChatWindow = ({ currentUser, selectedUser }: ChatWindowProps) => {
                         {selectedUser.name}
                       </p>
                     )}
-                    <p className="whitespace-pre-wrap break-words">{item.message}</p>
+                    <p className="whitespace-pre-wrap break-words">
+                      {item.message}
+                    </p>
                     <div
                       className={`mt-1 flex items-center justify-end gap-1 text-[10px] ${
                         mine ? "text-indigo-100/80" : "text-slate-400"

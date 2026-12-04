@@ -3,21 +3,25 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, MessagesSquare } from "lucide-react";
-import Communication from "../components/Communication";
-import UserList from "../components/UserList";
-import { usePresence } from "../hooks/usePresence";
-import { useWebRTCCall } from "../hooks/useWebRTCCall";
+import CommunicationPanel from "@/components/chat/CommunicationPanel";
+import UserList from "@/components/chat/UserList";
+import { usePresence } from "@/hooks/usePresence";
+import { useWebRTCCall } from "@/hooks/useWebRTCCall";
+import { apiFetch, ApiError } from "@/lib/api-client";
 import {
-  apiFetch,
-  ApiError,
   clearSession,
   getStoredUser,
   getToken,
   storeSession,
-} from "../utils/api";
-import { disconnectSocket, getSocket } from "../utils/socket";
-import type { User } from "../types";
+} from "@/lib/auth-session";
+import { disconnectSocket, getSocket } from "@/lib/socket-client";
+import type { User } from "@/types";
 
+/**
+ * The authenticated chat workspace.
+ * Guards the route, refreshes the cached profile, and composes the contact
+ * sidebar with the conversation/call panel.
+ */
 const HomePage = () => {
   const router = useRouter();
   const [currentUser, setCurrentUser] = useState<User | null>(null);
@@ -34,6 +38,7 @@ const HomePage = () => {
     }
   }, [call.incoming, selectedUser?._id]);
 
+  // Restore the local session, connect the socket, and verify the profile.
   useEffect(() => {
     const token = getToken();
     const storedUser = getStoredUser();
@@ -57,7 +62,7 @@ const HomePage = () => {
     };
     socket.on("connect_error", handleConnectError);
 
-    apiFetch<{ user: User }>("/api/user/me")
+    apiFetch<{ user: User }>("/api/users/me")
       .then(({ user }) => {
         setCurrentUser(user);
         storeSession(token, user);
@@ -78,6 +83,7 @@ const HomePage = () => {
     };
   }, [router]);
 
+  /** Clears the local session and disconnects the socket before redirecting. */
   const handleLogout = () => {
     disconnectSocket();
     clearSession();
@@ -116,7 +122,7 @@ const HomePage = () => {
           } h-full min-w-0 flex-1`}
         >
           {selectedUser ? (
-            <Communication
+            <CommunicationPanel
               currentUser={currentUser}
               selectedUser={selectedUser}
               onlineUsers={onlineUsers}

@@ -17,6 +17,7 @@ export const viewport: Viewport = {
   themeColor: "#020617",
 };
 
+/** Root HTML shell shared by every page in the application. */
 export default function RootLayout({
   children,
 }: {
